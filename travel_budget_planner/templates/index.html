@@ -1,0 +1,83 @@
+{% extends 'base.html' %}
+{% block title %}Поездки · TripBudget{% endblock %}
+{% block content %}
+<section class="page-heading">
+  <div>
+    <p class="eyebrow">ВАШИ ПУТЕШЕСТВИЯ</p>
+    <h1>Поездки</h1>
+    <p class="muted">Создайте поездку, задайте общий лимит и отслеживайте плановые и фактические расходы.</p>
+  </div>
+  <div class="heading-mark" aria-hidden="true">✈</div>
+</section>
+
+<section class="section-grid index-grid">
+  <div class="panel form-panel">
+    <div class="section-title">
+      <div><p class="eyebrow">НОВАЯ ЗАПИСЬ</p><h2>Создать поездку</h2></div>
+      <span class="step-number">01</span>
+    </div>
+    <form method="post" action="{{ url_for('create_trip') }}" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label for="title">Название поездки <span class="required">*</span></label>
+      <input id="title" name="title" maxlength="120" placeholder="Например, Летние каникулы" required>
+      {% if form_errors.get('title') %}<small class="field-error">{{ form_errors.get('title') }}</small>{% endif %}
+      <label for="destination">Место поездки <span class="required">*</span></label>
+      <input id="destination" name="destination" maxlength="160" placeholder="Город или страна" required>
+      {% if form_errors.get('destination') %}<small class="field-error">{{ form_errors.get('destination') }}</small>{% endif %}
+      <div class="form-row">
+        <div>
+          <label for="start_date">Дата начала <span class="required">*</span></label>
+          <input type="date" id="start_date" name="start_date" required>
+          {% if form_errors.get('start_date') %}<small class="field-error">{{ form_errors.get('start_date') }}</small>{% endif %}
+        </div>
+        <div>
+          <label for="end_date">Дата окончания <span class="required">*</span></label>
+          <input type="date" id="end_date" name="end_date" required>
+          {% if form_errors.get('end_date') %}<small class="field-error">{{ form_errors.get('end_date') }}</small>{% endif %}
+        </div>
+      </div>
+      <label for="budget">Общий лимит, RUB <span class="required">*</span></label>
+      <input type="number" id="budget" name="budget" min="0" step="0.01" placeholder="50000.00" required>
+      {% if form_errors.get('budget') %}<small class="field-error">{{ form_errors.get('budget') }}</small>{% endif %}
+      <button class="button button-primary full-width" type="submit">Создать поездку <span>→</span></button>
+    </form>
+  </div>
+
+  <div class="trips-area">
+    <div class="section-title list-title">
+      <div><p class="eyebrow">СПИСОК</p><h2>Запланированные поездки</h2></div>
+      <span class="count-pill">{{ trips|length }}</span>
+    </div>
+    {% if trips %}
+      <div class="trip-list">
+        {% for trip in trips %}
+          {% set remaining = trip.budget_cents - trip.spent %}
+          <a class="trip-card" href="{{ url_for('trip_detail', trip_id=trip.id) }}">
+            <div class="trip-card-top">
+              <span class="destination-tag">{{ trip.destination }}</span>
+              <span class="arrow-circle">↗</span>
+            </div>
+            <h3>{{ trip.title }}</h3>
+            <p class="trip-dates">{{ trip.start_date }} <span>—</span> {{ trip.end_date }}</p>
+            <div class="trip-progress-head">
+              <span>Использовано бюджета</span>
+              <strong>{{ ((trip.spent / trip.budget_cents * 100)|round(2)) if trip.budget_cents else 0 }}%</strong>
+            </div>
+            <div class="progress-track"><span style="width: {{ [((trip.spent / trip.budget_cents * 100) if trip.budget_cents else 0), 100]|min }}%"></span></div>
+            <div class="trip-card-bottom">
+              <span>Потрачено <b>{{ trip.spent|money }}</b></span>
+              <span class="{{ 'negative-text' if remaining < 0 else 'positive-text' }}">{{ 'Превышение' if remaining < 0 else 'Остаток' }} <b>{{ (remaining|abs)|money }}</b></span>
+            </div>
+          </a>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <div class="empty-icon">⌁</div>
+        <h3>Пока нет поездок</h3>
+        <p>Заполните форму слева, чтобы создать первую поездку и начать планировать бюджет.</p>
+      </div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

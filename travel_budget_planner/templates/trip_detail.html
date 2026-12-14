@@ -1,0 +1,166 @@
+{% extends 'base.html' %}
+{% block title %}{{ trip.title }} · TripBudget{% endblock %}
+{% block content %}
+<div class="breadcrumbs"><a href="{{ url_for('index') }}">Поездки</a><span>/</span><span>{{ trip.title }}</span></div>
+<section class="trip-hero">
+  <div>
+    <p class="eyebrow">{{ trip.destination }} · {{ day_count }} {{ 'дней' if day_count not in [1,2,3,4] else 'день' if day_count == 1 else 'дня' }}</p>
+    <h1>{{ trip.title }}</h1>
+    <p class="muted">{{ trip.start_date }} — {{ trip.end_date }}</p>
+  </div>
+  <form method="post" action="{{ url_for('delete_trip', trip_id=trip.id) }}" data-confirm="Удалить поездку и все связанные бюджетные записи, расходы и пункты маршрута? Действие необратимо.">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="button button-danger-outline" type="submit">Удалить поездку</button>
+  </form>
+</section>
+
+{% if plan_over_limit %}
+  <div class="notice notice-warning"><strong>План превышает лимит.</strong> Сумма плановых статей — {{ plan_total|money }}, общий лимит — {{ trip.budget_cents|money }}. Это предупреждение, план сохранён.</div>
+{% endif %}
+
+<section class="metrics-grid">
+  <div class="metric-card metric-main"><span class="metric-label">Общий лимит</span><strong>{{ trip.budget_cents|money }}</strong><span class="metric-caption">Установлен для поездки</span></div>
+  <div class="metric-card"><span class="metric-label">Фактические расходы</span><strong>{{ spent|money }}</strong><span class="metric-caption">{{ expense_count }} записей</span></div>
+  <div class="metric-card"><span class="metric-label">{{ 'Превышение бюджета' if remaining < 0 else 'Остаток бюджета' }}</span><strong class="{{ 'negative-text' if remaining < 0 else 'positive-text' }}">{{ (remaining|abs)|money }}</strong><span class="metric-caption">{{ 'Лимит превышен' if remaining < 0 else 'Лимит ещё не исчерпан' }}</span></div>
+  <div class="metric-card"><span class="metric-label">Средний расход на день</span><strong>{{ average|money }}</strong><span class="metric-caption">Среднее по полной длительности поездки ({{ day_count }} дн.)</span></div>
+</section>
+
+<section class="panel section-panel">
+  <div class="section-title">
+    <div><p class="eyebrow">ПЛАН / ФАКТ</p><h2>Бюджет по категориям</h2></div>
+    <a class="button button-secondary button-small" href="{{ url_for('export_budget', trip_id=trip.id) }}">Экспорт сметы CSV ↓</a>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Категория</th><th class="numeric">План</th><th class="numeric">Факт</th><th class="numeric">Отклонение (факт − план)</th><th>Состояние</th></tr></thead>
+      <tbody>
+      {% for row in category_stats %}
+        <tr>
+          <td><span class="category-dot dot-{{ loop.index }}"></span>{{ row.category }}</td>
+          <td class="numeric">{{ row.planned|money }}</td>
+          <td class="numeric">{{ row.actual|money }}</td>
+          <td class="numeric {{ 'negative-text' if row.variance > 0 else 'positive-text' if row.variance < 0 else '' }}">{{ '+' if row.variance > 0 else '' }}{{ row.variance|money }}</td>
+          <td>{% if not row.has_plan and row.actual > 0 %}<span class="status status-warning">Без плана</span>{% elif row.variance > 0 %}<span class="status status-warning">Превышение</span>{% elif row.has_plan %}<span class="status status-good">В плане</span>{% else %}<span class="status">Нет данных</span>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+      <tfoot><tr><th>Итого</th><th class="numeric">{{ plan_total|money }}</th><th class="numeric">{{ spent|money }}</th><th class="numeric">{{ (spent-plan_total)|money }}</th><th></th></tr></tfoot>
+    </table>
+  </div>
+  <p class="table-note">Расходы по категориям, для которых не задан план, учитываются отдельно: <strong>{{ unplanned_total|money }}</strong>.</p>
+
+  <div class="subsection-heading"><h3>Плановые статьи</h3><span class="muted small">Записи сметы</span></div>
+  {% if budget_items %}
+    <div class="compact-list">
+      {% for item in budget_items %}
+        <div class="compact-row"><span>{{ item.category }}</span><strong>{{ item.amount_cents|money }}</strong>
+          <form method="post" action="{{ url_for('delete_budget_item', trip_id=trip.id, item_id=item.id) }}" data-confirm="Удалить эту плановую статью?">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="icon-button" type="submit" aria-label="Удалить статью">×</button>
+          </form>
+        </div>
+      {% endfor %}
+    </div>
+  {% else %}<p class="empty-inline">Плановые статьи ещё не добавлены.</p>{% endif %}
+</section>
+
+<section class="panel section-panel">
+  <div class="section-title"><div><p class="eyebrow">ПО ДНЯМ</p><h2>Расходы по дням</h2></div></div>
+  <div class="daily-list">
+    {% for day in daily %}
+      <div class="daily-row"><span class="daily-date">{{ day.date }}</span><div class="daily-bar-track"><span style="width: {{ day.bar_width }}%"></span></div><strong>{{ day.amount|money }}</strong></div>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="panel section-panel">
+  <div class="section-title"><div><p class="eyebrow">ФАКТИЧЕСКИЕ ТРАТЫ</p><h2>Расходы</h2></div>
+    <a class="button button-secondary button-small" href="{{ url_for('export_expenses', trip_id=trip.id, **{'from': expense_from, 'to': expense_to}) }}">Экспорт факта CSV ↓</a>
+  </div>
+  <form method="get" class="filter-row">
+    <div><label for="from">Дата с</label><input id="from" type="date" name="from" value="{{ expense_from }}"></div>
+    <div><label for="to">Дата по</label><input id="to" type="date" name="to" value="{{ expense_to }}"></div>
+    <button class="button button-secondary" type="submit">Применить фильтр</button>
+    <a class="text-link" href="{{ url_for('trip_detail', trip_id=trip.id) }}">Сбросить</a>
+  </form>
+  {% if expenses %}
+    <div class="table-wrap">
+      <table><thead><tr><th>Дата</th><th>Категория</th><th>Комментарий</th><th class="numeric">Сумма</th><th></th></tr></thead>
+      <tbody>{% for expense in expenses %}
+        <tr><td class="nowrap">{{ expense.spent_on }}</td><td>{{ expense.category }}</td><td class="comment-cell">{{ expense.comment or '—' }}</td><td class="numeric">{{ expense.amount_cents|money }}</td><td>
+          <form method="post" action="{{ url_for('delete_expense', trip_id=trip.id, expense_id=expense.id) }}" data-confirm="Удалить этот расход?">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="icon-button" type="submit" aria-label="Удалить расход">×</button>
+          </form>
+        </td></tr>
+      {% endfor %}</tbody></table>
+    </div>
+  {% else %}<div class="empty-inline">Расходов по выбранному фильтру нет.</div>{% endif %}
+</section>
+
+<section class="panel section-panel">
+  <div class="section-title"><div><p class="eyebrow">МАРШРУТ</p><h2>План по дням</h2></div></div>
+  {% if itinerary %}
+    <div class="route-list">
+      {% for point in itinerary %}
+        <div class="route-item"><div class="route-date"><span>ДЕНЬ</span><strong>{{ loop.index }}</strong></div><div class="route-content"><strong>{{ point.place }}</strong><span>{{ point.event_date }}</span>{% if point.note %}<p>{{ point.note }}</p>{% endif %}</div>
+          <form method="post" action="{{ url_for('delete_itinerary_item', trip_id=trip.id, item_id=point.id) }}" data-confirm="Удалить пункт маршрута?">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="icon-button" type="submit" aria-label="Удалить пункт маршрута">×</button>
+          </form>
+        </div>
+      {% endfor %}
+    </div>
+  {% else %}<p class="empty-inline">Маршрут пока не заполнен. Добавьте первый пункт в форме ниже.</p>{% endif %}
+</section>
+
+<section class="section-grid forms-grid">
+  <div class="panel form-panel">
+    <div class="section-title"><div><p class="eyebrow">СМЕТА</p><h2>Добавить план</h2></div><span class="step-number">02</span></div>
+    <form method="post" action="{{ url_for('add_budget_item', trip_id=trip.id) }}" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label for="budget_category">Категория <span class="required">*</span></label>
+      <select id="budget_category" name="category" required><option value="">Выберите категорию</option>{% for category in categories %}<option value="{{ category }}">{{ category }}</option>{% endfor %}</select>
+      {% if form_errors.get('budget_category') %}<small class="field-error">{{ form_errors.get('budget_category') }}</small>{% endif %}
+      <label for="budget_amount">Плановая сумма, RUB <span class="required">*</span></label>
+      <input id="budget_amount" name="amount" type="number" min="0" step="0.01" placeholder="10000.00" required>
+      {% if form_errors.get('budget_amount') %}<small class="field-error">{{ form_errors.get('budget_amount') }}</small>{% endif %}
+      <button class="button button-primary full-width" type="submit">Добавить в смету</button>
+    </form>
+  </div>
+
+  <div class="panel form-panel">
+    <div class="section-title"><div><p class="eyebrow">УЧЁТ</p><h2>Добавить расход</h2></div><span class="step-number">03</span></div>
+    <form method="post" action="{{ url_for('add_expense', trip_id=trip.id) }}" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label for="spent_on">Дата расхода <span class="required">*</span></label>
+      <input id="spent_on" name="spent_on" type="date" min="{{ trip.start_date }}" max="{{ trip.end_date }}" required>
+      {% if form_errors.get('spent_on') %}<small class="field-error">{{ form_errors.get('spent_on') }}</small>{% endif %}
+      <label for="expense_category">Категория <span class="required">*</span></label>
+      <select id="expense_category" name="category" required><option value="">Выберите категорию</option>{% for category in categories %}<option value="{{ category }}">{{ category }}</option>{% endfor %}</select>
+      {% if form_errors.get('expense_category') %}<small class="field-error">{{ form_errors.get('expense_category') }}</small>{% endif %}
+      <label for="expense_amount">Сумма, RUB <span class="required">*</span></label>
+      <input id="expense_amount" name="amount" type="number" min="0.01" step="0.01" placeholder="850.00" required>
+      {% if form_errors.get('expense_amount') %}<small class="field-error">{{ form_errors.get('expense_amount') }}</small>{% endif %}
+      <label for="expense_comment">Комментарий</label>
+      <input id="expense_comment" name="comment" maxlength="500" placeholder="Например, обед в кафе">
+      {% if form_errors.get('expense_comment') %}<small class="field-error">{{ form_errors.get('expense_comment') }}</small>{% endif %}
+      <button class="button button-primary full-width" type="submit">Сохранить расход</button>
+    </form>
+  </div>
+
+  <div class="panel form-panel">
+    <div class="section-title"><div><p class="eyebrow">МАРШРУТ</p><h2>Добавить пункт</h2></div><span class="step-number">04</span></div>
+    <form method="post" action="{{ url_for('add_itinerary', trip_id=trip.id) }}" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label for="event_date">Дата <span class="required">*</span></label>
+      <input id="event_date" name="event_date" type="date" min="{{ trip.start_date }}" max="{{ trip.end_date }}" required>
+      {% if form_errors.get('event_date') %}<small class="field-error">{{ form_errors.get('event_date') }}</small>{% endif %}
+      <label for="place">Место <span class="required">*</span></label>
+      <input id="place" name="place" maxlength="180" placeholder="Название места или объекта" required>
+      {% if form_errors.get('place') %}<small class="field-error">{{ form_errors.get('place') }}</small>{% endif %}
+      <label for="note">Заметка</label>
+      <textarea id="note" name="note" maxlength="500" rows="3" placeholder="Что планируете сделать"></textarea>
+      {% if form_errors.get('note') %}<small class="field-error">{{ form_errors.get('note') }}</small>{% endif %}
+      <button class="button button-primary full-width" type="submit">Добавить в маршрут</button>
+    </form>
+  </div>
+</section>
+{% endblock %}
